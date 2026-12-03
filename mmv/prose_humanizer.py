@@ -13,12 +13,15 @@ from typing import Any
 # Regex patterns for high-frequency AI prose tropes and replacements
 CLICHE_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Marker T1: Synthetic tropes
-    (re.compile(r"\b(?:stands?\s+as\s+|serves?\s+as\s+|is\s+)?(?:a\s+)?testament\s+to\b", re.IGNORECASE), "evidence of"),
-    (re.compile(r"\bdelv(?:ing|es|ed|e)\s+into\b", re.IGNORECASE), "entering"),
+    (re.compile(r"\b(?:stands?\s+as|serves?\s+as|is)\s+(?:a\s+)?testament\s+to\b", re.IGNORECASE), "is evidence of"),
+    (re.compile(r"\b(?:a\s+)?testament\s+to\b", re.IGNORECASE), "evidence of"),
+    (re.compile(r"\bdelving\s+into\b", re.IGNORECASE), "entering"),
+    (re.compile(r"\bdelved\s+into\b", re.IGNORECASE), "entered"),
+    (re.compile(r"\bdelves\s+into\b", re.IGNORECASE), "enters"),
+    (re.compile(r"\bdelve\s+into\b", re.IGNORECASE), "enter"),
     (re.compile(r"\b(?:a\s+)?(?:rich\s+|vibrant\s+|complex\s+)?tapestry\s+of\b", re.IGNORECASE), "a mixture of"),
     (re.compile(r"\b(?:a\s+)?(?:delicate\s+|intricate\s+|subtle\s+)?dance\s+of\s+(?:light\s+and\s+shadow|shadow\s+and\s+light|shadows?)\b", re.IGNORECASE), "stark light and deep shadows"),
     (re.compile(r"\bpalpable\s+tension\b", re.IGNORECASE), "heavy stillness"),
-    (re.compile(r"\bshivers?\s+down\s+(?:the|their|his|her|its)\s+spine\b", re.IGNORECASE), "sudden hesitation"),
     (re.compile(r"\b(?:an?\s+)?unspoken\s+understanding\b", re.IGNORECASE), "a shared glance"),
     (re.compile(r"\b(?:a\s+)?beacon\s+of\s+hope\b", re.IGNORECASE), "a single light"),
     (re.compile(r"\bechoes?\s+of\s+(?:the\s+)?past\b", re.IGNORECASE), "remnants"),
@@ -28,7 +31,7 @@ CLICHE_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bwe\s+(?:can\s+)?see\s+", re.IGNORECASE), ""),
 
     # Marker T2/T3: Abstract atmosphere tags (trailing purple explanations)
-    (re.compile(r",?\s*(?:creating|evoking|adding\s+to|giving)\s+(?:a\s+sense\s+of|an\s+atmosphere\s+of|a\s+feeling\s+of)\s+[^.;]+([.;]|$)", re.IGNORECASE), r"\1"),
+    (re.compile(r",?\s*(?:creating|evoking|adding\s+to|giving)\s+(?:a\s+sense\s+of|an\s+atmosphere\s+of|a\s+feeling\s+of)\s+[^,.;]+([.;]|$)", re.IGNORECASE), r"\1"),
 )
 
 PUNCTUATION_CLEANUP: tuple[tuple[re.Pattern[str], str], ...] = (

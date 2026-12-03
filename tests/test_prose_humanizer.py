@@ -7,11 +7,13 @@ class ProseHumanizerTests(unittest.TestCase):
     def test_strip_marker_t1_cliches(self):
         # Marker T1: "testament to"
         raw = "The ruined wall stands as a testament to the old war."
-        self.assertEqual(humanize_direction(raw), "The ruined wall evidence of the old war.")
+        self.assertEqual(humanize_direction(raw), "The ruined wall is evidence of the old war.")
+
+        self.assertEqual(humanize_direction("The hall is a testament to decay."), "The hall is evidence of decay.")
 
         # Marker T1: "delve into"
         raw = "She delved into the dark tunnel with her lantern."
-        self.assertEqual(humanize_direction(raw), "She entering the dark tunnel with her lantern.")
+        self.assertEqual(humanize_direction(raw), "She entered the dark tunnel with her lantern.")
 
         # Marker T1: "tapestry of"
         raw = "The market was a rich tapestry of neon signs and steam."
@@ -27,7 +29,7 @@ class ProseHumanizerTests(unittest.TestCase):
 
         # Marker T1: "shivers down spine"
         raw = "A cold draft sends shivers down his spine."
-        self.assertEqual(humanize_direction(raw), "A cold draft sends sudden hesitation.")
+        self.assertEqual(humanize_direction(raw), raw)
 
         # Marker T1: "unspoken understanding"
         raw = "They exchange an unspoken understanding before moving."
@@ -62,6 +64,8 @@ class ProseHumanizerTests(unittest.TestCase):
     def test_clean_input_preservation(self):
         raw = "Medium shot: <Subject 1> turns around and racks the shotgun slide."
         self.assertEqual(humanize_direction(raw), raw)
+        mouth = "The singer holds still, giving a sense of calm, lips sealed."
+        self.assertEqual(humanize_direction(mouth), mouth)
 
 
 if __name__ == "__main__":

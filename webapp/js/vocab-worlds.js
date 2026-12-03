@@ -176,7 +176,13 @@ export const BUILTIN_THEMATIC_WORLDS_LIBRARY = [
 // WHY: Allows expanding the library with external modules, custom files, or runtime payloads without duplicating world cards.
 export const mergeThematicWorldLibraries = (baseLibrary = [], externalLibrary = []) => {
   const existingNames = new Set(baseLibrary.map(world => world.name.toLowerCase().trim()));
-  const uniqueAdditions = externalLibrary.filter(world => world && world.name && !existingNames.has(world.name.toLowerCase().trim()));
+  const uniqueAdditions = externalLibrary.filter(world => {
+    if (!world?.name) return false;
+    const key = world.name.toLowerCase().trim();
+    if (existingNames.has(key)) return false;
+    existingNames.add(key);
+    return true;
+  });
   return [...baseLibrary, ...uniqueAdditions];
 };
 

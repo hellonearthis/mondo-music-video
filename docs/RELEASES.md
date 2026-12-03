@@ -1,5 +1,11 @@
 # Releases
 
+## 1.12.9 — Merge upstream 1.12.4: unified storyboard humanize API, thematic-worlds endpoint & packaging updates
+
+- **Unified Storyboard Humanizer API (upstream 1.12.4)**: Added `POST /api/storyboards/humanize`, `AgentClient.humanize_storyboard`, CLI `humanize-storyboard`, and MCP `humanize_storyboard` (77 MCP tools total). The web UI now calls `/api/storyboards/humanize` so Python (`mmv/prose_humanizer.py`) is the single source of truth, with improved verb conjugation and sealed-lips clause preservation.
+- **Thematic Worlds Inspection Endpoint**: Added `GET /api/thematic-worlds` and `thematic-worlds` inspection kind (`inspect_studio(kind="thematic-worlds")` / CLI `thematic-worlds`), plus deduplication across external World libraries.
+- **Packaging & Docs Alignment**: Added `MANIFEST.in` entry for `webapp/thematic-worlds-extended.json`, updated `AGENTS.md`, `CLAUDE.md`, `docs/COLLABORATOR_REVIEW.md`, `docs/PROMPT_SCHEME_PROTECTION.md`, `docs/STORYBOARDS.md`, `docs/STUDIO_DIRECTION_PROMPTING.md`, and restored dynamic control-group traversal in `webapp/js/panel_progress.js`.
+
 ## 1.12.8 — Performance, allocation & algorithmic optimizations
 
 - **Matrix Clustering & Vector Calibration**: Replaced $O(N^2)$ pairwise loops in `mmv/world_vectors.py` with BLAS matrix multiplication (`unit_matrix @ unit_matrix.T`) and vectorized row normalization, accelerating world clustering by orders of magnitude for large custom world catalogs.

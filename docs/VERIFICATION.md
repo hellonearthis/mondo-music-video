@@ -1,4 +1,8 @@
-# Verification — 1.12.8
+# Verification — 1.12.9
+
+## 1.12.9 — Merge upstream 1.12.4: unified storyboard humanize API, thematic-worlds endpoint & packaging updates
+
+Verified with automated test suite after merging `upstream/main` (`46b7062`): `tests/test_prose_humanizer.py` (refined T1 conjugation and sealed-lips clause preservation), `tests/test_storyboard.py` (`/api/storyboards/humanize` and `/api/thematic-worlds` endpoints), `tests/test_agent.py` (77 MCP tools including `humanize_storyboard` and `thematic-worlds`), `tests/test_vision_stage.py`, `tests/test_public_app.py` (v1.12.9 version & endpoint assertions), `tests/test_oap_v05.py`, `tests/test_openspec_bdd.py`, and `tests/test_protected_scheme.py` (`protected_scheme.check() == []`). JavaScript syntax verified clean with `node --check webapp/app.js webapp/js/*.js`.
 
 ## 1.12.8 — Performance, allocation & algorithmic optimizations
 

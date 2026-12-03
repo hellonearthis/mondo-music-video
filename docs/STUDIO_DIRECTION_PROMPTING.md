@@ -537,3 +537,5 @@ When writing **Visual Direction** or editing passage prompts in the **Passage Ta
 * **The Picnic:** Decorative purple prose, abstract thematic trivia, and poetic filler (*"a testament to suffering"*, *"a rich tapestry of sorrow"*) that clutter the prompt ceiling and induce model hallucinations.
 * **Director's Rule:** If a prompt element does not alter the camera's spatial trajectory, create physical friction, or reveal character agency, **prune it**. Keep the description grounded in tactile materials, camera elevation, and direct lighting physics.
 
+> [!NOTE]
+> The app distributes storyboard panels across existing planned shots; it does not retime the song to fit the panels. The optional storyboard cleanup (`Humanize directions`) helps strip common clichés, and silent mouths remain the default unless an approved singing mode applies.

@@ -58,6 +58,12 @@ class StoryboardTests(unittest.TestCase):
         # Opt-in (humanize=True): cleaned
         cleaned = storyboard.parse_response(json.dumps(sloppy), ['a.png'], humanize=True)
         self.assertEqual(cleaned[0]['direction'], 'Stark light and deep shadows on the pavement.')
+        with tempfile.TemporaryDirectory() as tmp, TestClient(create_app(Path(tmp), test_hosts=True)) as client:
+            result = client.post('/api/storyboards/humanize', json=sloppy['panels'])
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json(), cleaned)
+            self.assertEqual(client.post('/api/storyboards/humanize', json=[{'direction': 'x'}] * 25).status_code, 422)
+            self.assertTrue(client.get('/api/thematic-worlds').json())
 
     def test_interpretation_and_result_inspection(self):
         with tempfile.TemporaryDirectory() as tmp:

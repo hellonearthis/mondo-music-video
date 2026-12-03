@@ -52,7 +52,7 @@ const valueChanged = control => {
 };
 
 const groupChanged = group => [...group.querySelectorAll("input, select, textarea")].some(valueChanged);
-const groups = unit => unit.controlGroups || (unit.controlGroups = [...unit.body.children].filter(node => node.querySelector("input, select, textarea")));
+const groups = unit => [...unit.body.children].filter(node => node.querySelector("input, select, textarea"));
 const requiredNeeds = id => {
   if (id === "card-track-direction") return [
     { label: "Audio track (upload music)", met: songReady() },
