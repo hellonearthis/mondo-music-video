@@ -13,9 +13,11 @@ Give a coding agent with terminal access this one instruction:
 
 > Install this: https://github.com/hodgemann/mondo-music-video
 
-Your agent follows the repository's [installation guide](docs/INSTALL_WITH_AGENT.md):
-it checks your hardware, recommends suitable models, configures your services,
-and starts the app with the **four starter actors and six included styles**.
+Your agent follows the repository's [installation guide](docs/INSTALL_WITH_AGENT.md) and
+the step-by-step [Guided Agent Install Interview ("Grill-Me" Playbook)](docs/AGENT_INSTALL_INTERVIEW.md):
+it audits your hardware and existing services first, walks setup decisions one
+question at a time with `(Recommended)` choices tailored to your machine, configures
+your services, and starts the app with the **four starter actors and six included styles**.
 Existing actors/styles are preserved, and actor imports include OAP signer
 review. **It asks before large downloads.** Already have API accounts?
 It can configure multiple [API profiles](docs/API_PROVIDER_SETUP.md) and select

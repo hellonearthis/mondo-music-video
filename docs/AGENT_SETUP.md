@@ -3,7 +3,9 @@
 The **MCP server** exposes executable tools. The **skill** explains how an agent
 should use those tools. They are complementary; an agent can also use the CLI
 helper without MCP. Everything calls the same local app, including its
-single-operation guard, OAP verification and preview/consent checks.
+single-operation guard, OAP verification and preview/consent checks. For guided
+first-time installation tailored to the user's hardware one question at a time,
+follow [AGENT_INSTALL_INTERVIEW.md](AGENT_INSTALL_INTERVIEW.md).
 
 ## Install optional MCP support
 
