@@ -42,7 +42,7 @@ from mmv.workflow_presets import map_steps, preset_for_model, preset_path, workf
 from mmv.storage import DEFAULTS, Storage, identifier, inside, read_json, write_json
 
 LOG_FILES = ("operation.log", "writer-service.log", "comfy-service.log")
-MGL_APP_VERSION = "1.12.15"
+MGL_APP_VERSION = "1.12.16"
 WEB = Path(__file__).parent
 
 
@@ -565,6 +565,7 @@ class Settings(StrictModel):
     auto_collapse_panels: bool = True
     h3_tag_normalizer: bool = False
     writer_retry_429: bool = False
+    writer_retry_delays: str = Field(default="60,120,240", max_length=64)
     render_timeout_minutes: int = Field(default=120, ge=0, le=1440)
     backend: Literal["local_h3", "comfy_sdk_h3", "wavespeed", "seedance_2", "seedance_2_5", "wan_2_6"] = "local_h3"
     comfy_url: str = "http://127.0.0.1:8188"
@@ -592,6 +593,26 @@ class Settings(StrictModel):
     topaz_backend: Literal["local", "cloud"] = "local"
     h3_models: dict[str, str] = Field(default_factory=dict)
     workflow_preset: str = ""
+
+    @field_validator("writer_retry_delays")
+    @classmethod
+    def valid_writer_retry_delays(cls, value):
+        raw = str(value or "").strip()
+        if not raw:
+            return "60,120,240"
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if not parts or len(parts) > 6:
+            raise ValueError("Use 1 to 6 comma-separated retry delays in seconds")
+        normalized = []
+        for part in parts:
+            try:
+                num = float(part)
+            except ValueError:
+                raise ValueError("Retry delays must be numbers in seconds (1–600)") from None
+            if num < 1 or num > 600:
+                raise ValueError("Each retry delay must be between 1 and 600 seconds")
+            normalized.append(str(int(num)) if num.is_integer() else str(round(num, 2)))
+        return ",".join(normalized)
 
     @field_validator("writer_api_profile", "vision_api_profile", "video_api_profile")
     @classmethod

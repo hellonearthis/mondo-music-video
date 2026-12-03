@@ -189,10 +189,68 @@ class FeedbackImprovementsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, TestClient(create_app(Path(tmp), test_hosts=True)) as client:
             initial = client.get("/api/settings").json()
             self.assertFalse(initial["settings"]["writer_retry_429"])
-            res = client.patch("/api/settings", json={"writer_retry_429": True})
+            self.assertEqual(initial["settings"]["writer_retry_delays"], "60,120,240")
+            res = client.patch("/api/settings", json={"writer_retry_429": True, "writer_retry_delays": "5, 15.5"})
             self.assertEqual(res.status_code, 200)
             self.assertTrue(res.json()["ok"])
-            self.assertTrue(client.get("/api/settings").json()["settings"]["writer_retry_429"])
+            updated = client.get("/api/settings").json()["settings"]
+            self.assertTrue(updated["writer_retry_429"])
+            self.assertEqual(updated["writer_retry_delays"], "5,15.5")
+            bad_alpha = client.patch("/api/settings", json={"writer_retry_delays": "0,abc"})
+            self.assertEqual(bad_alpha.status_code, 400)
+            self.assertIn("retry delay", bad_alpha.json().get("detail", "").lower())
+            self.assertEqual(client.patch("/api/settings", json={"writer_retry_delays": "abc"}).status_code, 400)
+            self.assertEqual(client.patch("/api/settings", json={"writer_retry_delays": "9999"}).status_code, 400)
+
+    def test_parse_retry_delays_and_503_custom_schedule(self):
+        self.assertEqual(writer_usage.parse_retry_delays("5, 15, 30"), (5.0, 15.0, 30.0))
+        self.assertEqual(writer_usage.parse_retry_delays("invalid"), (60.0, 120.0, 240.0))
+        self.assertEqual(writer_usage.parse_retry_delays(None), (60.0, 120.0, 240.0))
+
+        class OkResponse:
+            def __init__(self, body):
+                self._body = body
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        seq = [
+            urllib.error.HTTPError("https://api.example.invalid", 503, "Service Unavailable", email.message.Message(), None),
+            urllib.error.HTTPError("https://api.example.invalid", 503, "Service Unavailable", email.message.Message(), None),
+            OkResponse(b'{"choices":[{"message":{"content":"ok"}}]}'),
+        ]
+
+        def flaky_503(*_args, **_kwargs):
+            item = seq.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        def call_flaky():
+            try:
+                with urllib.request.urlopen("https://api.example.invalid") as resp:
+                    return True, resp.read().decode("utf-8"), None
+            except urllib.error.HTTPError as exc:
+                return False, None, f"HTTP {exc.code}"
+
+        sleeps = []
+        with patch("urllib.request.urlopen", side_effect=flaky_503):
+            ok, text, error, _cap = _call_writer_with_retry(
+                call_flaky,
+                {"writer_retry_429": True, "writer_retry_delays": "5,15"},
+                sleep_fn=sleeps.append,
+                log_fn=lambda *_a, **_k: None,
+            )
+        self.assertTrue(ok)
+        self.assertIsNone(error)
+        self.assertIn("ok", text)
+        self.assertEqual(sleeps, [5.0, 15.0])
 
     def test_check_required_services_skips_comfy_for_prompts_only(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -562,6 +620,49 @@ class PromptsOnlyWorkflowTests(unittest.TestCase):
             self.assertEqual(first_critic["issues"], ["Semantic director critic: Unrequested winged giraffe mutation"])
             critic_calls_on = [b for p, b in fixtures.MockService.requests if p == "/chat/completions" and '"generated_prompt"' in str(b["messages"][-1]["content"])]
             self.assertEqual(len(critic_calls_on), 2)
+
+    def test_strict_director_calm_planning_pipeline_avoids_chaotic_montage(self):
+        f = self.f
+        song_path = f.home / "spiky_lullaby.wav"
+        subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=10", str(song_path)], check=True)
+        score_path = f.home / "spiky_score.json"
+        subprocess.run([sys.executable, "-m", "mmv.worker", "analyze", str(song_path), str(score_path), "4"], check=True)
+        score_data = read_json(score_path)
+        for sec in score_data["sections"]:
+            sec["label"] = "high"
+            sec["energy"] = 0.9
+        score_data["beat_energy"] = [0.9 for _ in score_data["beat_energy"]]
+        song_bytes = song_path.read_bytes()
+        digest = hashlib.sha256(song_bytes + b"4").hexdigest()
+        write_json(f.home / "analysis" / f"{digest}.json", score_data)
+
+        uploaded = f.client.post("/api/upload/song", files={"file": ("spiky.wav", song_bytes, "audio/wav")}).json()["file"]
+        ref = f.client.post("/api/upload/reference", files={"file": ("s0.png", fixtures.picture(), "image/png")}).json()["file"]
+
+        # Without strict_director_mode, "high" energy sections plan as type2_chaotic_multi_scene
+        q_default = f.client.post("/api/quote", json={
+            "kind": "video",
+            "title": "Lullaby Default",
+            "direction": "Calm gentle children's bedtime lullaby",
+            "song": uploaded,
+            "references": [ref],
+            "prompts_only": True,
+        }).json()
+        self.assertTrue(any(seg["montage_type"] == "type2_chaotic_multi_scene" for seg in q_default["segments"]))
+
+        # With strict_director_mode + calm direction, pipeline caps montage types away from chaotic
+        q_strict = f.client.post("/api/quote", json={
+            "kind": "video",
+            "title": "Lullaby Strict",
+            "direction": "Calm gentle children's bedtime lullaby",
+            "song": uploaded,
+            "references": [ref],
+            "prompts_only": True,
+            "strict_director_mode": True,
+        }).json()
+        self.assertTrue(q_strict["segments"])
+        self.assertFalse(any(seg["montage_type"] == "type2_chaotic_multi_scene" for seg in q_strict["segments"]))
 
 
 if __name__ == "__main__":

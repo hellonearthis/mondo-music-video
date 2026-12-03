@@ -1,5 +1,11 @@
 # Releases
 
+## 1.12.16 — Calm-montage planner cap, transient 5xx/custom writer retries & Creative Control Layers docs
+
+- **Planner-Level Calm-Montage Cap under Strict Director Mode (`mmv/director_guard.py`, `mmv/pipeline.py`)**: When `strict_director_mode` is enabled alongside a calm/slow/lullaby direction or storyboard, `calm_score_for_planning` prepares a planning copy of `ScoreMap` with `high`/`peak` sections downgraded (`low`/`mid`, preserving `peak` only when `ref_policy == "fragmentation"`) and beat/section energies capped at `0.35`, preventing `type2_chaotic_multi_scene` cut bursts and fast energy-driven camera selections without modifying pinned `mmv/engine/plan.py`.
+- **Transient HTTP 5xx & Configurable Writer Backoff Delays (`mmv/writer_usage.py`, `mmv/worker.py`, `mmv/storage.py`, `webapp/mondo_web.py`, `webapp/js/settings.js`)**: Expanded opt-in `writer_retry_429` to cover transient gateway failures (`429`, `502`, `503`, `504`) and added configurable `writer_retry_delays` (default `"60,120,240"`, 1–6 delays in `1..600s` honoring `Retry-After`).
+- **Creative Control & Validation Layers Guide ([README.md](../README.md))**: Documented the four distinct creative-control layers (`custom_vocabulary` replace mode, `strict_director_mode`, Laya's 4 technical/safety axes, and opt-in `semantic_director_critic` + `prompts_only` review).
+
 ## 1.12.15 — Draft test-clip invalidation, selective draft prompt rewrite, guardrail warnings & optional semantic director critic
 
 - **Test-Clip Cache Invalidation & Pre-Flight Guardrail Warnings on Edits (`PUT /api/runs/{run_id}/prompts/{segment_id}`)**: Saving a hand-edited prompt on a `prompts-ready` run now invalidates any cached single-passage test clip in `renders.json` (`clip_invalidated: true`) so re-quoting or rendering uses the updated prompt, and returns pre-flight `warnings` from `mmv.director_guard.prompt_guard_problems(...)` inside the **Review & approve prompts** dialog (`webapp/js/production.js`).

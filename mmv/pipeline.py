@@ -314,7 +314,9 @@ def prepare(store, request, *, saved_prepared=None):
         if len(refs) > backend.capabilities()['max_reference_images']:
             raise ValueError('The selected renderer cannot accept all ident reference images')
         request = {**request, 'ref_policy': 'all', 'ensemble_mode': 'always', 'on_screen': max(1, len(refs))}
-    p = plan(score, width=width, height=height, vocab=vocab, seed=request['seed'], slug='music-video',
+    from . import director_guard
+    plan_score = director_guard.calm_score_for_planning(score, request) if kind == 'video' else score
+    p = plan(plan_score, width=width, height=height, vocab=vocab, seed=request['seed'], slug='music-video',
              bars_per_phrase=request['bars_per_phrase'], ref_policy=request['ref_policy'],
              cast_size=len(roster), on_screen=request['on_screen'], ensemble_mode=request['ensemble_mode'], backend=backend)
     if not p.segments:

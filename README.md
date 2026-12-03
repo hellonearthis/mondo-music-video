@@ -1,6 +1,6 @@
 # Mondo Music Video
 
-**Version 1.12.15** · MAXIMUM GOOSE LABORATORY · Apache License 2.0
+**Version 1.12.16** · MAXIMUM GOOSE LABORATORY · Apache License 2.0
 
 Turn a song into a music video. Beat-aware shot planning, LLM-written prompts, local or
 hosted rendering, actors that dance, lip-sync and play instruments, Worlds, storyboards,
@@ -83,6 +83,15 @@ new preview from that failed run in the GUI. Review it and approve the new start
 the failed run and its diagnostics remain available.
 In instrument mode, Mondo can correct an unambiguous vague guitar action to
 explicit string and fret contact, then run the full prompt checks as usual.
+
+## Creative control & validation layers
+
+Mondo separates planning, writing, review and rendering into explicit, opt-in layers so creators can lock down direction and preview costs before paid rendering:
+
+- **Custom visual vocabulary (`Use only my custom entries` / `mode: "replace"`):** Constrains the six sampled rotation tables (`settings`, `lighting`, `mechanisms`, `costume`, `tonal_registers`, `subject_types`) to your chosen terms.
+- **Strict director mode (`strict_director_mode`):** Caps high-energy/chaotic shot planning on calm/lullaby directions, attaches hard boundary rules (`director_constraints`) to writer jobs, and enforces deterministic pre-render checks for calm camera pacing, unrequested effects, explicit negative directives, and child-safe moderation wording.
+- **Laya review vs. Semantic director critic (`semantic_director_critic`):** Laya checks 4 technical/safety axes (`visual_density`, `structural_completeness`, `style_adherence`, and content rating restrictions). Enabling **Semantic director critic** adds an extra pass through your configured writer checking wardrobe swaps, surreal animal/anatomical mutations, wrong habitats, and storyboard contradictions.
+- **Prompts-only workflow & test renders (`prompts_only`):** Stops at 100% prompt completion (`prompts-ready`) so you can inspect, hand-edit, selectively AI-rewrite individual passages, or test-render a single passage before approving a full render.
 
 ## Updates
 
@@ -320,7 +329,7 @@ from their saved prompts and clips.
 
 ## Agent operation
 
-The v1.12.15 MCP server has 81 tools, including prompts-only review/edit/rewrite/render (`read_run_prompts`, `update_run_prompt`, `rewrite_run_prompt`, `preview_render_prompts`), storyboard direction cleanup (`humanize_storyboard`), operation recovery and reset (`reset_operation`), a production queue (`queue_production`, `start_queue`, `read_queue`), OPP package inspection/import/sheet selection, prompt-retry previews, API profile add/select/remove,
+The v1.12.16 MCP server has 81 tools, including prompts-only review/edit/rewrite/render (`read_run_prompts`, `update_run_prompt`, `rewrite_run_prompt`, `preview_render_prompts`), storyboard direction cleanup (`humanize_storyboard`), operation recovery and reset (`reset_operation`), a production queue (`queue_production`, `start_queue`, `read_queue`), OPP package inspection/import/sheet selection, prompt-retry previews, API profile add/select/remove,
 model/service preferences, starter installation, confirmed actor/style
 deletion, audition exports, OAP role agreements, musical score reading, lyric captioning of finished videos, visual vocabulary presets,
 world editing, passage prompts and versions (`rewrite_prompt`, `edit_prompt`, `select_prompt_take`), clip takes with seeds

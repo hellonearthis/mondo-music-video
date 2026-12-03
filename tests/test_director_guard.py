@@ -2,10 +2,15 @@ import unittest
 
 from mmv.director_guard import (
     build_semantic_critic_messages,
+    calm_score_for_planning,
     director_job_constraints,
     parse_semantic_critic_response,
     prompt_guard_problems,
 )
+from mmv.engine.analyze import ScoreMap, Section
+from mmv.engine.backends import get_backend
+from mmv.engine.plan import CHAOTIC, FRAGMENTATION, plan
+from mmv.pipeline import load_vocabulary
 from webapp.mondo_web import ProductionRequest, request_dict
 
 
@@ -108,6 +113,46 @@ class DirectorGuardTests(unittest.TestCase):
         self.assertTrue(parsed[0].startswith("Semantic director critic:"))
         self.assertIn("winged giraffe", parsed[0])
         self.assertIn("Wardrobe swapped", parsed[1])
+
+    def test_calm_score_for_planning_strict_vs_default_and_plan_output(self):
+        score = ScoreMap(
+            source="lullaby.wav",
+            duration_frames=480,
+            sample_rate=22050,
+            tempo_bpm=80.0,
+            beats_per_bar=4,
+            beat_frames=[0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240, 264, 288, 312, 336, 360, 384, 408, 432, 456],
+            downbeat_frames=[0, 96, 192, 288, 384],
+            beat_energy=[0.9] * 20,
+            sections=[
+                Section(0, 240, 0, 0.85, "high"),
+                Section(240, 480, 1, 0.95, "peak"),
+            ],
+        )
+        # Unchanged without strict_director_mode or without calm direction
+        self.assertIs(calm_score_for_planning(score, {"direction": "Gentle bedtime lullaby", "strict_director_mode": False}), score)
+        self.assertIs(calm_score_for_planning(score, {"direction": "High energy strobe party", "strict_director_mode": True}), score)
+
+        # Strict + calm direction caps labels and energies
+        calm = calm_score_for_planning(score, {"direction": "Gentle bedtime lullaby", "strict_director_mode": True, "ref_policy": "all"})
+        self.assertEqual([s.label for s in calm.sections], ["low", "mid"])
+        self.assertTrue(all(s.energy <= 0.35 for s in calm.sections))
+        self.assertTrue(all(e <= 0.35 for e in calm.beat_energy))
+
+        # Original score remains untouched
+        self.assertEqual([s.label for s in score.sections], ["high", "peak"])
+
+        # Preserves peak when ref_policy == fragmentation
+        frag = calm_score_for_planning(score, {"direction": "Gentle bedtime lullaby", "strict_director_mode": True, "ref_policy": "fragmentation"})
+        self.assertEqual([s.label for s in frag.sections], ["mid", "peak"])
+
+        # Planned ShotPlan under capped score contains zero CHAOTIC segments
+        planned = plan(calm, width=1280, height=720, vocab=load_vocabulary("full"), seed=1, slug="calm",
+                       bars_per_phrase=2, ref_policy="all", cast_size=1, on_screen=1, ensemble_mode="off",
+                       backend=get_backend("local_h3"))
+        self.assertTrue(planned.segments)
+        self.assertFalse(any(seg.montage_type == CHAOTIC for seg in planned.segments))
+        self.assertFalse(any(seg.montage_type == FRAGMENTATION for seg in planned.segments))
 
 
 if __name__ == "__main__":

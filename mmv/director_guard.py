@@ -6,6 +6,7 @@ writer template or schema validator in `mmv/protected_scheme.py`.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import re
 from typing import Any
@@ -66,15 +67,44 @@ def _allowed_context_text(request: dict[str, Any], storyboard_ctx: dict[str, Any
         str(request.get("direction") or ""),
         str(request.get("conceptual_theme") or ""),
     ]
-    if isinstance(storyboard_ctx, dict):
-        guidance = storyboard_ctx.get("guidance")
+    board = storyboard_ctx if isinstance(storyboard_ctx, dict) else (
+        request.get("storyboard") if isinstance(request.get("storyboard"), dict) and request["storyboard"].get("enabled") else None
+    )
+    if isinstance(board, dict):
+        guidance = board.get("guidance")
         if guidance:
             parts.append(str(guidance))
         for key in ("panels", "shots"):
-            for item in storyboard_ctx.get(key) or ():
+            for item in board.get(key) or ():
                 if isinstance(item, dict) and item.get("direction"):
                     parts.append(str(item["direction"]))
     return "\n".join(parts).lower()
+
+
+def is_calm_direction(request: dict[str, Any], storyboard_ctx: dict[str, Any] | None = None) -> bool:
+    """True when creative direction/storyboard asks for calm, slow, gentle, or lullaby pacing."""
+    return bool(_CALM_DIRECTION_RE.search(_allowed_context_text(request, storyboard_ctx)))
+
+
+def calm_score_for_planning(score: Any, request: dict[str, Any], *, max_energy: float = 0.35) -> Any:
+    """Return a planning copy of ScoreMap capped to calm montage grammars when strict_director_mode + calm pacing apply."""
+    if not request.get("strict_director_mode") or not is_calm_direction(request):
+        return score
+    preserve_peak = request.get("ref_policy") == "fragmentation"
+    label_map = {
+        "high": "mid" if preserve_peak else "low",
+        "peak": "peak" if preserve_peak else "mid",
+    }
+    capped_sections = [
+        replace(
+            sec,
+            label=label_map.get(getattr(sec, "label", "low"), getattr(sec, "label", "low")),
+            energy=min(float(getattr(sec, "energy", 0.0)), max_energy),
+        )
+        for sec in getattr(score, "sections", ())
+    ]
+    capped_beat_energy = [min(float(val), max_energy) for val in getattr(score, "beat_energy", ())]
+    return replace(score, beat_energy=capped_beat_energy, sections=capped_sections)
 
 
 def _has_unnegated_match(text: str, pattern: re.Pattern[str]) -> str | None:

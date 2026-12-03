@@ -11,6 +11,29 @@ import urllib.request
 
 _LOCK = threading.Lock()
 WRITER_429_BACKOFF_SECONDS = (60, 120, 240)
+WRITER_RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
+
+
+def parse_retry_delays(raw, default=WRITER_429_BACKOFF_SECONDS) -> tuple[float, ...]:
+    """Parse comma-separated backoff delays (seconds, clamped to [1, 600], max 6 attempts)."""
+    if raw is None:
+        return tuple(float(x) for x in default)
+    if isinstance(raw, str):
+        tokens = [part.strip() for part in raw.split(",") if part.strip()]
+    elif isinstance(raw, (list, tuple)):
+        tokens = list(raw)
+    else:
+        return tuple(float(x) for x in default)
+    delays: list[float] = []
+    for token in tokens[:6]:
+        try:
+            val = float(token)
+        except (TypeError, ValueError):
+            return tuple(float(x) for x in default)
+        if val <= 0:
+            return tuple(float(x) for x in default)
+        delays.append(max(1.0, min(600.0, val)))
+    return tuple(delays) if delays else tuple(float(x) for x in default)
 
 
 def parse_retry_after(header_value, fallback, maximum=300.0, now=None) -> float:

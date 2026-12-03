@@ -23,14 +23,20 @@ def blocking_for(request, blocking):
 
 
 def _call_writer_with_retry(call_fn, settings, *, sleep_fn=time.sleep, log_fn=print):
-    """Call the writer once, or back off on HTTP 429 when `writer_retry_429` is explicitly enabled."""
+    """Call the writer once, or back off on transient HTTP 429/502/503/504 errors when `writer_retry_429` is enabled."""
     captured = {}
     ok, text, error = writer_usage.observe(call_fn, captured)
-    if not ok and settings.get('writer_retry_429') and captured.get('http_status') == 429:
-        total = len(writer_usage.WRITER_429_BACKOFF_SECONDS)
-        for retry_idx, fallback in enumerate(writer_usage.WRITER_429_BACKOFF_SECONDS, start=1):
-            delay = writer_usage.parse_retry_after(captured.get('retry_after'), fallback=fallback)
-            message = f"Writer rate-limited (HTTP 429); waiting {delay:.0f}s before retry {retry_idx}/{total}..."
+    status = captured.get('http_status')
+    if not ok and settings.get('writer_retry_429') and status in writer_usage.WRITER_RETRYABLE_STATUSES:
+        delays = writer_usage.parse_retry_delays(settings.get('writer_retry_delays'))
+        total = len(delays)
+        for retry_idx, fallback in enumerate(delays, start=1):
+            delay = writer_usage.parse_retry_after(
+                captured.get('retry_after'),
+                fallback=fallback,
+                maximum=max(300.0, fallback),
+            )
+            message = f"Writer transient error (HTTP {status}); waiting {delay:.0f}s before retry {retry_idx}/{total}..."
             try:
                 log_fn(message, flush=True)
             except TypeError:
@@ -38,7 +44,8 @@ def _call_writer_with_retry(call_fn, settings, *, sleep_fn=time.sleep, log_fn=pr
             sleep_fn(delay)
             captured = {}
             ok, text, error = writer_usage.observe(call_fn, captured)
-            if ok or captured.get('http_status') != 429:
+            status = captured.get('http_status')
+            if ok or status not in writer_usage.WRITER_RETRYABLE_STATUSES:
                 break
     return ok, text, error, captured
 

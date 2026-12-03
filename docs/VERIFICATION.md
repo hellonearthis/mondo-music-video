@@ -1,4 +1,8 @@
-# Verification — 1.12.15
+# Verification — 1.12.16
+
+## 1.12.16 — Calm-montage planner cap, transient 5xx/custom writer retries & Creative Control Layers docs
+
+Verified with automated test suite: `tests/test_director_guard.py` (`calm_score_for_planning` gating, `high`/`peak` calm downgrade, `ref_policy='fragmentation'` preservation, energy clamping, and end-to-end `mmv.pipeline.prepare` eliminating `type2_chaotic_multi_scene` segments), `tests/test_feedback_improvements.py` (`parse_retry_delays`, HTTP `503` transient gateway retry with custom `writer_retry_delays='5,15'`, and Settings `writer_retry_delays` validation), `tests/test_wan_backend.py`, `tests/test_agent.py` (v1.12.16, 81 MCP tools), `tests/test_vision_stage.py` (81 MCP tools), `tests/test_public_app.py`, and `tests/test_protected_scheme.py` (`protected_scheme.check() == []`). JavaScript syntax verified clean with `node --check webapp/app.js webapp/js/*.js`.
 
 ## 1.12.15 — Draft test-clip invalidation, selective draft prompt rewrite, guardrail warnings & optional semantic director critic
 
