@@ -104,6 +104,10 @@ Low-memory option: `compact_prompts: true` (default `false`) shortens the writer
 instructions, trims ident sections that do not apply and shrinks vision-check frames. It can change writing
 quality, so only set it when the user asks for it or the machine is memory-limited.
 
+Two-stage prompts-only workflow: set `prompts_only: true` on a video or ident preview request to write and validate all prompts without opening or billing the renderer. Inspect/edit them with `read_run_prompts` / `update_run_prompt` (CLI `run-prompts` / `update-run-prompt`; editing clears any cached test clip for that passage and returns pre-flight guardrail `warnings`), or regenerate a single passage with `rewrite_run_prompt` (CLI `rewrite-run-prompt`, requiring `confirm=true` and `accept_writer_cost=true` for API writers), optionally quote a single-passage test render on any backend with `preview_render_prompts(run_id, segments=["seg000"])` (rendered clips are cached and reused automatically on the full render quote), and obtain explicit `consent=true` for `start_production`.
+
+Strict director mode & semantic critic: set `strict_director_mode: true` (default `false`) to attach explicit hard boundary rules (`director_constraints`) to writer jobs and enforce pre-render deterministic checks for calm/slow camera pacing, unrequested effects (`confetti`, `soot`, `cobweb`, `medical archive footage`), explicit negative directives (`stay awake` vs `sleeping`), and child-safe moderation wording. Set `semantic_director_critic: true` (default `false`) to add an extra writer LLM JSON continuity pass checking wardrobe swaps, surreal mutations, wrong habitats, and storyboard contradictions.
+
 Visual vocabulary: `vocabulary_profile` selects `full`, `reduced_flashing` or a saved
 preset id; `custom_vocabulary` adds or removes entries per category for one video.
 Use `inspect_studio` kind `vocabularies` first. Saving a preset is free; deleting one

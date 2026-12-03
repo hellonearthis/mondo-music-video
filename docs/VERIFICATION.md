@@ -1,4 +1,28 @@
-# Verification — 1.12.9
+# Verification — 1.12.15
+
+## 1.12.15 — Draft test-clip invalidation, selective draft prompt rewrite, guardrail warnings & optional semantic director critic
+
+Verified with automated test suite: `tests/test_feedback_improvements.py` (`PUT /api/runs/{run_id}/prompts/{segment_id}` invalidating `renders.json` test clips and returning `director_guard` warnings; `POST /api/runs/{run_id}/prompts/{segment_id}/rewrite` confirm guard, worker execution, and clip invalidation on a `prompts-ready` run; `#ident-form` checkbox exposure; `AgentClient.rewrite_run_prompt` mock transport), `tests/test_director_guard.py` (`build_semantic_critic_messages`, `parse_semantic_critic_response`, `request_dict` `semantic_director_critic` round-trip), `tests/test_wan_backend.py`, `tests/test_agent.py` (v1.12.15, 81 MCP tools), `tests/test_vision_stage.py` (81 MCP tools), `tests/test_public_app.py`, and `tests/test_protected_scheme.py` (`protected_scheme.check() == []`). JavaScript syntax verified clean with `node --check webapp/app.js webapp/js/*.js`.
+
+## 1.12.14 — Hosted Wan 2.6 / WaveSpeed video backend (`wan_2_6`)
+
+Verified with automated test suite: `tests/test_wan_backend.py` (backend registry & `validate_capabilities()`, `snap_gen_frames`/`duration_input_for`/`plan_resolution`/`cost_for` at 720p and 1080p, `to_wan_prompt` `@Image N` translation, mock HTTP T2V and R2V `open_render` -> `render_segment` -> `close_render` with binary upload memoization, `/api/catalog` discovery & `/api/quote` cost calculation), `tests/test_feedback_improvements.py`, `tests/test_director_guard.py`, `tests/test_agent.py` (v1.12.14, 80 MCP tools), `tests/test_public_app.py`, and `tests/test_protected_scheme.py` (`protected_scheme.check() == []`). JavaScript syntax verified clean with `node --check webapp/app.js webapp/js/*.js`.
+
+## 1.12.13 — Single-passage test rendering for any backend, inline clip playback & editable install docs
+
+Verified with automated test suite: `tests/test_feedback_improvements.py` (multi-passage prompts-only run on hosted `wavespeed` backend: Stage 1 stops with `prompts_ready: True`, single-passage test render `segments=["seg000"]` charges only 1 clip and renders into `renders.json` without finishing `output.json`, `GET /api/runs/{run_id}/renders/seg000` serves inline `video/mp4` HTTP 200, and Stage 2 full render quote reports `reused_clips >= 1`, charges only remaining clips, and completes final video assembly), `tests/test_director_guard.py`, `tests/test_agent.py` (v1.12.13, 80 MCP tools), `tests/test_public_app.py`, and `tests/test_protected_scheme.py` (`protected_scheme.check() == []`). JavaScript syntax verified clean with `node --check webapp/app.js webapp/js/*.js`.
+
+## 1.12.12 — Strict Director Mode & pre-render moderation/calm-pacing guardrails
+
+Verified with automated test suite: `tests/test_director_guard.py` (`director_job_constraints` opt-in rules, calm-pacing violation detection vs explicit user override, extraneous effect detection, `stay awake` negative directive check, child-safe/moderation pre-flight guard with negation handling, `request_dict` compatibility), `tests/test_feedback_improvements.py`, `tests/test_agent.py` (v1.12.12, 80 MCP tools), `tests/test_public_app.py`, and `tests/test_protected_scheme.py` (`protected_scheme.check() == []`). JavaScript syntax verified clean with `node --check webapp/app.js webapp/js/*.js`.
+
+## 1.12.11 — Two-stage Prompts-Only / Review & Approve Before Render workflow
+
+Verified with automated test suite: `tests/test_feedback_improvements.py` (`prompts_only` $0 render quote and `check_required_services` ComfyUI skip, `/api/status` `prompts_ready` detection, `GET /api/runs/{run_id}/prompts`, `PUT /api/runs/{run_id}/prompts/{segment_id}` with `passage-plan-prompts.json` re-binding, `POST /api/runs/{run_id}/render/quote` render-only estimate and writer $0 quote, and `AgentClient` parity), `tests/test_agent.py` & `tests/test_vision_stage.py` (80 MCP tools verified), `tests/test_public_app.py` (v1.12.11 version assertions), and `tests/test_protected_scheme.py` (`protected_scheme.check() == []`). JavaScript syntax verified clean with `node --check webapp/app.js webapp/js/*.js`.
+
+## 1.12.10 — Runtime source diagnostics, opt-in writer 429 retry & moderation error diagnostics
+
+Verified with automated test suite: `tests/test_feedback_improvements.py` (`runtime_source_info()`, `doctor()` and `/api/status` `runtime` payload; `parse_retry_after()` numeric/HTTP-date/clamping; `writer_usage.observe()` capturing `http_status=429` and `retry_after`; `_call_writer_with_retry()` off-by-default vs enabled backoff and non-429 pass-through; `_format_render_error()` moderation prompt guidance; `writer_retry_429` settings round-trip), `tests/test_public_app.py`, `tests/test_agent.py`, and `tests/test_protected_scheme.py` (`protected_scheme.check() == []`). JavaScript syntax verified clean with `node --check webapp/app.js webapp/js/*.js`.
 
 ## 1.12.9 — Merge upstream 1.12.4: unified storyboard humanize API, thematic-worlds endpoint & packaging updates
 

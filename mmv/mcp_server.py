@@ -491,6 +491,27 @@ def create_server(base_url=None):
         as numbered files. Starts the single operation; the result lists versions and any effect warnings."""
         return invoke(client.reassemble_output, output_file, selected_takes)
 
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def read_run_prompts(run_id: str) -> dict[str, Any]:
+        """Read saved passage prompts for a run (including a prompts_only run stopped before rendering)."""
+        return invoke(client.read_run_prompts, run_id)
+
+    @server.tool()
+    def update_run_prompt(run_id: str, segment_id: str, prompt: str) -> dict[str, Any]:
+        """Edit a saved passage prompt on a prompts-only or uncompleted run before rendering begins."""
+        return invoke(client.update_run_prompt, run_id, segment_id, prompt)
+
+    @server.tool()
+    def preview_render_prompts(run_id: str, segments: list[str] | None = None) -> dict[str, Any]:
+        """Preview rendering for reviewed prompts in a prompts-only run. Pass optional `segments` (e.g. `['seg000']`) for a single-passage test render on any backend; already-rendered test clips are reused automatically on full render. Returns a quote that requires start_production(quote_id, consent=True) before any render starts."""
+        return invoke(client.preview_render_prompts, run_id, segments)
+
+    @server.tool()
+    def rewrite_run_prompt(run_id: str, segment_id: str, confirm: bool, accept_writer_cost: bool = False,
+                           seed: int | None = None, world_id: str | None = None, direction: str | None = None) -> dict[str, Any]:
+        """Regenerate one passage prompt on a prompts-ready run before rendering through Mondo's writer, checks, and Laya review (invalidates any cached test clip for that segment). Requires confirm=true; API writers also require accept_writer_cost=true."""
+        return invoke(client.rewrite_run_prompt, run_id, segment_id, confirm, accept_writer_cost, seed, world_id, direction)
+
     @server.tool()
     def export_production_package(run_id: str, zip: bool = False, allow_private_actors: bool = False) -> dict[str, Any]:
         """Copy a finished production (video, raw clips, song, prompts, receipts, README) into an editing package.

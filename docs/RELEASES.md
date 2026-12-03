@@ -1,5 +1,42 @@
 # Releases
 
+## 1.12.15 — Draft test-clip invalidation, selective draft prompt rewrite, guardrail warnings & optional semantic director critic
+
+- **Test-Clip Cache Invalidation & Pre-Flight Guardrail Warnings on Edits (`PUT /api/runs/{run_id}/prompts/{segment_id}`)**: Saving a hand-edited prompt on a `prompts-ready` run now invalidates any cached single-passage test clip in `renders.json` (`clip_invalidated: true`) so re-quoting or rendering uses the updated prompt, and returns pre-flight `warnings` from `mmv.director_guard.prompt_guard_problems(...)` inside the **Review & approve prompts** dialog (`webapp/js/production.js`).
+- **Selective AI Prompt Regeneration on Drafts (`POST /api/runs/{run_id}/prompts/{segment_id}/rewrite`)**: Creators and agents can regenerate an individual passage's prompt on a `prompts-ready` run before rendering via the **Rewrite with AI** button (with writer-cost confirmation for API writers), `AgentClient.rewrite_run_prompt`, `mondo-music-video-agent rewrite-run-prompt`, and MCP tool `rewrite_run_prompt` (**81 MCP tools**). Successful rewrites clear any stale cached test clip for that passage.
+- **Optional LLM Semantic Continuity Critic (`semantic_director_critic`, off by default)**: Added an opt-in writer-model JSON critic pass (`build_semantic_critic_messages` / `parse_semantic_critic_response` in `mmv/director_guard.py`, wired in `mmv/worker.py`) that checks generated/edited prompts for wardrobe swaps, unrequested surreal animal/anatomical mutations, wrong habitats, and storyboard contradictions without changing any pinned file in `mmv/protected_scheme.py`.
+- **Ident Form Controls (`webapp/index.html`)**: Exposed `prompts_only`, `strict_director_mode`, and `semantic_director_critic` checkboxes on `#ident-form` alongside `#video-form`.
+
+## 1.12.14 — Hosted Wan 2.6 / WaveSpeed video backend (`wan_2_6`)
+
+- **Hosted Wan 2.6 Renderer (`mmv/wan_backend.py`, `wan_2_6`)**: Added `WaveSpeedWanBackend` supporting Alibaba Wan 2.6 via WaveSpeed (`alibaba/wan-2.6/text-to-video` when 0 references are attached and `alibaba/wan-2.6/reference-to-video` with up to 4 reference images, `@Image N` tag translation via `to_wan_prompt`, discrete 5s/10s/15s segments at 24 fps, and `720p`/`1080p` resolutions).
+- **Catalog, Schema & Profile Support**: Registered `wan_2_6` in `mmv/render.py`, `ProductionRequest.backend` and `Settings.backend` in `webapp/mondo_web.py`, `mmv/api_profiles.py`, `mmv/setup.py`, and `skills/mondo-music-video/references/requests.md`, leaving all pinned `mmv/protected_scheme.py` files unchanged. Completes all items in `docs/FEEDBACK_TODO.md`.
+
+## 1.12.13 — Single-passage test rendering for any backend, inline clip playback & editable install docs
+
+- **Single-Passage Test Rendering & Automatic Clip Reuse (`POST /api/runs/{run_id}/render/quote`, `mmv/pipeline.py`, `mmv/worker.py`)**: Prompts-only runs now support optional `segments` selection (e.g. `["seg000"]`) to quote and render a single passage on any backend (`wavespeed`, `seedance_2`, `seedance_2_5`, `comfy_sdk_h3`, `local_h3`) before committing to all passages. Rendered test clips are recorded in `renders.json`, counted against future quotes (`reused_clips` billed at `$0`), and reused automatically when rendering the full production.
+- **Inline Test Clip Playback (`GET /api/runs/{run_id}/renders/{segment_id}`, `webapp/js/production.js`)**: Added a **Test render passage** button on each passage card inside the **Review & approve prompts** dialog and an inline `<video>` player (`Content-Disposition: inline`, Firefox/Chromium compatible) when a test clip exists.
+- **Agent, CLI & MCP Parity**: Updated `preview_render_prompts` across `AgentClient`, `mondo-music-video-agent preview-render-prompts --segments ...`, MCP `preview_render_prompts(run_id, segments=...)`, and `skills/mondo-music-video/SKILL.md`.
+- **Installation Docs ([docs/PLATFORMS.md](PLATFORMS.md))**: Added explicit guidance on `pip install -e .` vs. `site-packages` installs and active-source verification (`doctor`, `/api/status`).
+
+## 1.12.12 — Strict Director Mode & pre-render moderation/calm-pacing guardrails
+
+- **Strict Director Mode (`strict_director_mode`, off by default)**: Added a checkbox in the Render fold, `ProductionRequest.strict_director_mode`, agent/skill schema docs, and explicit tooltip clarity on **Use Only My Custom Entries** explaining that custom vocabulary mode constrains sampled tables while Strict Director Mode adds writer job boundary rules (`director_constraints` in `mmv/director_guard.py`) and deterministic pre-render checks.
+- **Calm-Pacing, Negative-Directive & Extraneous-Effect Guardrails (`mmv/director_guard.py`)**: Under Strict Director Mode, flags unrequested chaotic camera/editing (`camera shake`, `whip pan`, `chaotic montage`, `strobing`) when calm/slow pacing is directed, unrequested effects/footage (`confetti`, `soot`, `cobwebs`, `flash powder`, `medical archive footage`), and explicit negative directive violations (e.g. `sleeping` when `stay awake` is directed).
+- **Child-Safe & Moderation Pre-Flight Guard**: Flags moderation-sensitive phrasing (`naked`, `unclothed`, `detailed anatomy`, `bare skin` in child/lullaby or `nudity=none` contexts) during validation before rendering, preventing avoidable remote renderer rejections without modifying protected prompt pins (`mmv/protected_scheme.py`).
+
+## 1.12.11 — Two-stage Prompts-Only / Review & Approve Before Render workflow
+
+- **Prompts-Only Mode (`prompts_only`)**: Added a `Prompts only (review & approve before rendering)` checkbox to the Render settings fold (default `False`), plus `prompts_only` in `ProductionRequest`, `mmv/pipeline.py`, `mmv/services.py` (skipping ComfyUI/vision-quality startup checks when only writing prompts), and `mmv/worker.py` (saving `prompts-ready.json` at 100% before opening the renderer). Prompts-only preview quotes report `$0` render cost.
+- **Inspect, Edit & Approve Before Render (`GET /api/runs/{run_id}/prompts`, `PUT /api/runs/{run_id}/prompts/{segment_id}`, `POST /api/runs/{run_id}/render/quote`)**: Added a **Review & approve prompts** button in the operation control bar (`status.prompts_ready`) and modal dialog (`#prompts-review-dialog`) to inspect and edit every passage's prompt (updating `passage-plan-prompts.json` bindings), then request a render-only preview quote requiring explicit consent before rendering begins.
+- **Agent, CLI & MCP Parity (80 Tools)**: Added `read_run_prompts`, `update_run_prompt`, and `preview_render_prompts` across `AgentClient`, `mondo-music-video-agent` (`run-prompts`, `update-run-prompt`, `preview-render-prompts`), MCP server (`80` tools), and `skills/mondo-music-video`.
+
+## 1.12.10 — Runtime source diagnostics, opt-in writer 429 retry & moderation error diagnostics
+
+- **Active-Source & Environment Diagnostics (`mmv/setup.py`, `/api/status`)**: Added `runtime_source_info()` (`python_executable`, `package_path`, `install_mode`: `editable-or-source` vs `site-packages`), printed at server startup and exposed in `doctor(store)` and `GET /api/status` (`runtime`).
+- **Opt-in Writer HTTP 429 `Retry-After` Backoff (`writer_retry_429`, off by default)**: Added a configurable Settings checkbox and agent/API setting (`writer_retry_429`, default `False`). When enabled, transient HTTP 429 rate-limit errors from writer endpoints back off up to 3 attempts (60s, 120s, 240s, honoring `Retry-After` headers clamped to `[1s, 300s]`) in `mmv/writer_usage.py` and `mmv/worker.py` without modifying pinned `mmv/engine/writer.py`.
+- **Renderer Moderation Diagnostics (`mmv/worker.py`)**: Content/moderation rejections from remote renderers now surface the passage ID, backend name, provider message/request ID, and exact `prompts.json` path both in logs and the error message.
+
 ## 1.12.9 — Merge upstream 1.12.4: unified storyboard humanize API, thematic-worlds endpoint & packaging updates
 
 - **Unified Storyboard Humanizer API (upstream 1.12.4)**: Added `POST /api/storyboards/humanize`, `AgentClient.humanize_storyboard`, CLI `humanize-storyboard`, and MCP `humanize_storyboard` (77 MCP tools total). The web UI now calls `/api/storyboards/humanize` so Python (`mmv/prose_humanizer.py`) is the single source of truth, with improved verb conjugation and sealed-lips clause preservation.

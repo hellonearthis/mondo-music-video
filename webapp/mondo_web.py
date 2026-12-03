@@ -29,19 +29,20 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from mmv import actors, agreements, instrument_assets, oap_collection, production, props, score_view, worlds
+from mmv import actors, agreements, director_guard, instrument_assets, oap_collection, production, props, score_view, takes, worlds
+from mmv import storyboard as mmv_storyboard
+from mmv.storyboard import Storyboard
 from mmv.jobs import BusyError, Jobs, interrupted_message, job_run_id, upload_name
 from mmv import production_queue
 from mmv.pipeline import VOCAB_TABLES, apply_vocabulary_overrides, load_vocabulary, render_seed
 from mmv.render import CATALOG
 from mmv.services import check_services
-from mmv.storyboard import Storyboard
 from mmv.prose_humanizer import humanize_panels
 from mmv.workflow_presets import map_steps, preset_for_model, preset_path, workflow_presets
 from mmv.storage import DEFAULTS, Storage, identifier, inside, read_json, write_json
 
 LOG_FILES = ("operation.log", "writer-service.log", "comfy-service.log")
-MGL_APP_VERSION = "1.12.9"
+MGL_APP_VERSION = "1.12.15"
 WEB = Path(__file__).parent
 
 
@@ -319,7 +320,7 @@ class ProductionRequest(StrictModel):
     kind: Literal["video", "ident", "harvest", "world_harvest", "storyboard"] = "video"
     title: str = Field(default="", max_length=160)
     song: str = Field(default="", max_length=128)
-    backend: Literal["local_h3", "comfy_sdk_h3", "wavespeed", "seedance_2", "seedance_2_5"] = "local_h3"
+    backend: Literal["local_h3", "comfy_sdk_h3", "wavespeed", "seedance_2", "seedance_2_5", "wan_2_6"] = "local_h3"
     resolution: Literal["480p", "720p", "768p", "1080p", "2k", "4k"] = "768p"
     aspect: Literal["16:9", "9:16", "1:1", "4:3", "3:4", "5:4", "4:5", "2:1", "1:2", "21:9", "9:21", "3:1", "1:3"] = "16:9"
     direction: str = Field(default="", max_length=6000)
@@ -365,6 +366,9 @@ class ProductionRequest(StrictModel):
     captions: CaptionSettings = Field(default_factory=CaptionSettings)
     compact_prompts: bool = False
     strict_prompt_checks: bool = False
+    strict_director_mode: bool = False
+    semantic_director_critic: bool = False
+    prompts_only: bool = False
     score_edits: ScoreEdits = Field(default_factory=ScoreEdits)
     analysis_driver: Literal["mix", "drums", "bass", "vocals", "other", "guitar", "piano"] = "mix"
     stem_quality: Literal["standard", "high"] = "standard"
@@ -447,6 +451,14 @@ def request_dict(value):
         request.pop("captions", None)
     if not request.get("strict_prompt_checks"):
         request.pop("strict_prompt_checks", None)
+    if not request.get("strict_director_mode"):
+        request.pop("strict_director_mode", None)
+    if not request.get("semantic_director_critic"):
+        request.pop("semantic_director_critic", None)
+    if not request.get("prompts_only"):
+        request.pop("prompts_only", None)
+    elif request["kind"] not in ("video", "ident"):
+        raise ValueError("Prompts-only mode is available for music videos and idents")
     if request.get("render_seed") is None:
         request.pop("render_seed", None)       # pipeline.prepare picks it, so earlier requests keep their exact form
     if request["kind"] != "video" or not request.get("world_id") or not request.get("world_contrast") or not request.get("world_contrast_strength"):
@@ -524,6 +536,14 @@ class ResumeRequest(StrictModel):
     run_id: str
 
 
+class PromptEditRequest(StrictModel):
+    prompt: str = Field(min_length=1, max_length=16000)
+
+
+class RenderPromptsRequest(StrictModel):
+    segments: list[str] = Field(default_factory=list, max_length=64)
+
+
 def purgeable_run(directory):
     """A run is only a discardable draft while it holds no finished output, assembly source, or renderer work."""
     renders = directory / "renders"
@@ -544,8 +564,9 @@ class Settings(StrictModel):
     auto_updates: bool = False
     auto_collapse_panels: bool = True
     h3_tag_normalizer: bool = False
+    writer_retry_429: bool = False
     render_timeout_minutes: int = Field(default=120, ge=0, le=1440)
-    backend: Literal["local_h3", "comfy_sdk_h3", "wavespeed", "seedance_2", "seedance_2_5"] = "local_h3"
+    backend: Literal["local_h3", "comfy_sdk_h3", "wavespeed", "seedance_2", "seedance_2_5", "wan_2_6"] = "local_h3"
     comfy_url: str = "http://127.0.0.1:8188"
     comfy_sdk_url: str = "http://127.0.0.1:8189"
     comfy_input: str = ""
@@ -875,6 +896,14 @@ def create_app(home=None, *, test_hosts=False):
         result['can_resume'] = (result.get('state') in ('failed', 'cancelled', 'interrupted')
                                 and previous.get('backend') == 'comfy_sdk_h3'
                                 and not result['can_retry_prompts'])
+        from mmv.setup import runtime_source_info
+        result['runtime'] = runtime_source_info()
+        result['prompts_ready'] = bool(
+            result.get('id')
+            and result.get('state') == 'complete'
+            and (store.home / 'runs' / identifier(result['id']) / 'prompts-ready.json').is_file()
+            and not (store.home / 'runs' / identifier(result['id']) / 'output.json').exists()
+        )
         result['services'] = check_services(store, result)
         result['queue'] = queue_view()
         return result
@@ -1652,7 +1681,10 @@ def create_app(home=None, *, test_hosts=False):
                 "offline_engines": offline_engines,
                 "paid": prepared["estimate"] > 0 if request["kind"] != "harvest"
                 else prepared["estimate"] > 0,
-                "note": "Estimate only. Check provider pricing. Uploaded references/audio are sent to your chosen provider. "
+                "note": ("Prompts-only mode: stops after writing and validating all passage prompts so you can review, "
+                         "edit, and approve them before any rendering or render charges begin.")
+                if request.get("prompts_only") and not resume_directory
+                else "Estimate only. Check provider pricing. Uploaded references/audio are sent to your chosen provider. "
                 "Cancellation cannot undo charges for submitted work."}
 
     @app.get("/api/quick-start")
@@ -1797,6 +1829,233 @@ def create_app(home=None, *, test_hosts=False):
                                'Completed jobs are downloaded again; remaining passages may be submitted. No writer calls.')
             return result
 
+    def _invalidate_segment_render(directory: Path, seg_key: str) -> bool:
+        renders_path = directory / "renders.json"
+        if not renders_path.is_file():
+            return False
+        renders = read_json(renders_path, {}) or {}
+        if seg_key not in renders:
+            return False
+        write_json(renders_path, {k: v for k, v in renders.items() if k != seg_key})
+        quotes.clear()
+        return True
+
+    def _run_rewrite_worker(directory: Path, segment_id: str, how: str, *, context, candidate=None,
+                            variation=None, world_id=None, direction=None) -> None:
+        takes.begin_prompt_rewrite(directory, segment_id)
+        argv = [sys.executable, "-u", "-m", "mmv.worker", "rewrite_prompt", str(store.home), str(directory), segment_id]
+        if candidate is not None:
+            draft = directory / "prompt_takes" / segment_id / "candidate.txt"
+            draft.parent.mkdir(parents=True, exist_ok=True)
+            draft.write_text(candidate, encoding="utf-8")
+            argv.append(str(draft))
+        elif variation is not None or world_id or direction:
+            argv.extend([
+                "",
+                str(variation) if variation is not None else "",
+                str(world_id).strip() if world_id else "",
+                str(direction).strip() if direction else "",
+            ])
+        context.update(f"{'Checking the edited' if candidate is not None else 'Writing a new'} prompt for {segment_id}", 5)
+        kept = {name: (directory / name).read_bytes()
+                for name in ("prompts.json", "passage-plan-prompts.json", "plan.json", "prepared.json", f"writer_jobs/{segment_id}.json")
+                if (directory / name).is_file()}
+        try:
+            context.command(argv, progress_path=directory / "progress.json",
+                            env={"MMV_SERVICE_LOG_DIR": str(context.log_path.parent)})
+        except BaseException as exc:
+            for name, content in kept.items():
+                (directory / name).write_bytes(content)
+            if candidate is not None:
+                takes.record_prompt_take(directory, segment_id, candidate, how,
+                                         problems=read_json(directory / f"{segment_id}.validation-edit.json", None) or [str(exc)[:600]])
+            raise
+        takes.record_prompt_take(directory, segment_id, read_json(directory / "prompts.json", {})[segment_id], how, variation_seed=variation)
+
+    @app.get("/api/runs/{run_id}/prompts")
+    def read_run_prompts(run_id: str):
+        run_key = identifier(run_id)
+        directory = inside(store.home / "runs", run_key)
+        prompts_path = directory / "prompts.json"
+        if not prompts_path.is_file():
+            raise HTTPException(404, "Prompts not found for this run")
+        req = read_json(directory / "request.json", {}) or {}
+        prepared = read_json(directory / "prepared.json", {}) or {}
+        renders = read_json(directory / "renders.json", {}) or {}
+        roots = score_view._clip_roots(store)
+        rendered_segments = sorted(
+            sid for sid in renders if score_view._recorded_clip(renders, sid, roots) is not None
+        )
+        return {
+            "run_id": run_key,
+            "kind": req.get("kind", "video"),
+            "title": req.get("title", ""),
+            "backend": req.get("backend", ""),
+            "ready_to_render": (directory / "prompts-ready.json").is_file() and not (directory / "output.json").exists(),
+            "rendered_segments": rendered_segments,
+            "writer_charge": takes.writer_charge(prepared),
+            "prompts": read_json(prompts_path, {}) or {},
+        }
+
+    @app.get("/api/runs/{run_id}/renders/{segment_id}")
+    def read_run_segment_render(run_id: str, segment_id: str):
+        run_key = identifier(run_id)
+        seg_key = identifier(segment_id)
+        directory = inside(store.home / "runs", run_key)
+        renders = read_json(directory / "renders.json", {}) or {}
+        video = score_view._recorded_clip(renders, seg_key, score_view._clip_roots(store))
+        if video is None:
+            raise HTTPException(404, "Rendered clip not found")
+        return FileResponse(video, media_type=score_view.CLIP_SUFFIXES[video.suffix.lower()],
+                            filename=seg_key + video.suffix.lower(), content_disposition_type="inline")
+
+    @app.put("/api/runs/{run_id}/prompts/{segment_id}")
+    def update_run_prompt(run_id: str, segment_id: str, value: PromptEditRequest):
+        with jobs.lock:
+            jobs.require_idle()
+            run_key = identifier(run_id)
+            seg_key = identifier(segment_id)
+            directory = inside(store.home / "runs", run_key)
+            if (directory / "output.json").exists():
+                raise ValueError("This production is already complete")
+            prompts_path = directory / "prompts.json"
+            if not prompts_path.is_file():
+                raise HTTPException(404, "Prompts not found for this run")
+            prompts = read_json(prompts_path, {}) or {}
+            if seg_key not in prompts:
+                raise HTTPException(404, f"Passage '{seg_key}' not found")
+            cleaned = value.prompt.strip()
+            if not cleaned:
+                raise HTTPException(422, "Prompt cannot be empty")
+            prompts[seg_key] = cleaned
+            write_json(prompts_path, prompts)
+            prepared = read_json(directory / "prepared.json", {}) or {}
+            if (directory / "prepared.json").is_file():
+                from mmv import passage_plans
+                passage_plans.bind_prompts(directory, prepared, prompts)
+            clip_invalidated = _invalidate_segment_render(directory, seg_key)
+            req = read_json(directory / "request.json", {}) or {}
+            sb_ctx = mmv_storyboard.writer_context(prepared["storyboard"], seg_key) if prepared.get("storyboard") else None
+            warnings = director_guard.prompt_guard_problems(cleaned, req, storyboard_ctx=sb_ctx)
+            return {
+                "ok": True,
+                "run_id": run_key,
+                "segment_id": seg_key,
+                "prompt": cleaned,
+                "clip_invalidated": clip_invalidated,
+                "warnings": warnings,
+            }
+
+    @app.post("/api/runs/{run_id}/prompts/{segment_id}/rewrite")
+    def rewrite_run_prompt(run_id: str, segment_id: str, value: PromptRewriteRequest):
+        if value.confirm is not True:
+            raise ValueError("Confirm writing a new prompt for this passage")
+        with jobs.lock:
+            jobs.require_idle()
+            run_key = identifier(run_id)
+            seg_key = takes.validate_segment_id(identifier(segment_id))
+            directory = inside(store.home / "runs", run_key)
+            if (directory / "output.json").exists():
+                raise ValueError("This production is already complete")
+            if not (directory / "prompts-ready.json").is_file():
+                raise ValueError("Run has no reviewed prompts awaiting render")
+            request = read_json(directory / "request.json", {}) or {}
+            prepared = read_json(directory / "prepared.json", {}) or {}
+            if blocked := takes.prompt_block(request, prepared):
+                raise ValueError(blocked)
+            if seg_key not in (read_json(directory / "prompts.json", {}) or {}):
+                raise HTTPException(404, f"Passage '{seg_key}' not found")
+            charge = takes.writer_charge(prepared)
+            if charge["api_writer"] and value.accept_writer_cost is not True:
+                raise ValueError(
+                    f"This production's writer is an API service that may charge for the call "
+                    f"(estimate about ${charge['estimate_usd']:.2f}); accept the writer cost to continue"
+                )
+            variation = None if request.get("kind") == "ident" else (
+                takes.new_variation_seed(request) if value.seed is None else value.seed
+            )
+            def run_draft_rewrite(context):
+                _run_rewrite_worker(
+                    directory,
+                    seg_key,
+                    "rewritten",
+                    context=context,
+                    variation=variation,
+                    world_id=value.world_id,
+                    direction=value.direction,
+                )
+                _invalidate_segment_render(directory, seg_key)
+                return read_run_prompts(run_key)
+            return jobs.start("prompt_rewrite", run_draft_rewrite, run_id=job_run_id(store, "prompt_rewrite", f"{run_key}_{seg_key}"))
+
+    @app.post("/api/runs/{run_id}/render/quote")
+    def render_prompts_quote(run_id: str, value: RenderPromptsRequest | None = None):
+        with jobs.lock:
+            jobs.require_idle()
+            run_key = identifier(run_id)
+            directory = inside(store.home / "runs", run_key)
+            if (directory / "output.json").exists():
+                raise ValueError("This production is already complete")
+            if not (directory / "prompts-ready.json").is_file():
+                raise ValueError("Run has no reviewed prompts awaiting render")
+            request = read_json(directory / "request.json", {})
+            prompts = read_json(directory / "prompts.json", {}) or {}
+            prepared_saved = read_json(directory / "prepared.json", {}) or {}
+            all_segment_ids = [f"seg{seg['index']:03d}" for seg in prepared_saved.get("segments", [])]
+            if any(not prompts.get(sid) for sid in all_segment_ids):
+                raise ValueError("Every passage must have a non-empty prompt before rendering")
+            all_set = set(all_segment_ids)
+            subset = None
+            if value and value.segments:
+                requested_segments = list(dict.fromkeys(identifier(sid) for sid in value.segments))
+                unknown = [sid for sid in requested_segments if sid not in all_set]
+                if unknown:
+                    raise HTTPException(404, f"Unknown passage(s): {', '.join(unknown)}")
+                if set(requested_segments) < all_set:
+                    subset = requested_segments
+            render_request = {k: v for k, v in request.items() if k != "prompts_only"}
+            prepared = production.prepare_resume(store, render_request, directory)
+            result = build_quote(ProductionRequest(**render_request), resume_directory=directory)
+            from mmv.worker import finished_clip
+            from mmv.render import get_backend
+            existing_renders = read_json(directory / "renders.json", {}) or {}
+            target_ids = subset if subset is not None else all_segment_ids
+            target_set = set(target_ids)
+            backend = get_backend(render_request["backend"])
+            res_arg = render_request["resolution"] if render_request["backend"] not in ("local_h3", "comfy_sdk_h3") else None
+            unrendered_segments = [
+                seg for seg in prepared["segments"]
+                if f"seg{seg['index']:03d}" in target_set
+                and not finished_clip(existing_renders.get(f"seg{seg['index']:03d}"), seg["trim_frames"])
+            ]
+            render_est = round(sum(backend.cost_for(seg["duration_input"], res_arg, seg["ref_image_slots"]) for seg in unrendered_segments), 4)
+            reused = len(target_ids) - len(unrendered_segments)
+            quotes[result["id"]]["resume_run"] = run_key
+            quotes[result["id"]]["render_prompts_ready"] = True
+            quotes[result["id"]]["render_segments"] = subset
+            quotes[result["id"]]["estimate"] = render_est
+            if subset is not None:
+                note = (
+                    f"Single-passage/subset test render for {', '.join(subset)} ({len(unrendered_segments)} clip(s) to render, "
+                    f"{reused} reused). Review before rendering remaining passages; no writer calls."
+                )
+            else:
+                note = (
+                    f"Render this production using reviewed prompts ({len(unrendered_segments)} clip(s) to render, "
+                    f"{reused} cached test clip(s) reused). No writer calls will be made. Estimate only; check provider pricing."
+                )
+            result.update(
+                kind=render_request["kind"],
+                clips=len(unrendered_segments),
+                reused_clips=reused,
+                test_segments=subset,
+                estimate_usd=render_est,
+                writer_estimate_usd=0,
+                paid=render_est > 0,
+                note=note,
+            )
+            return result
+
     @app.post("/api/start")
     def start(value: StartRequest):
         with jobs.lock:
@@ -1829,7 +2088,8 @@ def create_app(home=None, *, test_hosts=False):
                 log_studio(store, f"Start failed: {msg}", level="ERROR")
                 raise ValueError(msg)
             prepared["consent"] = {"accepted": True, "accepted_at": time.time(),
-                                   "estimate_usd": 0 if quoted.get("resume_run") else prepared["estimate"], "quote_id": value.quote_id,
+                                   "estimate_usd": quoted["estimate"] if quoted.get("render_prompts_ready") else (0 if quoted.get("resume_run") else prepared["estimate"]),
+                                   "quote_id": value.quote_id,
                                    "fingerprint": quoted["fingerprint"]}
             quotes.pop(value.quote_id)
             write_json(store.home / "log_cleared.json", {"cleared_at": time.time()})
@@ -1842,7 +2102,7 @@ def create_app(home=None, *, test_hosts=False):
             log_studio(store, f"Starting production for kind='{request.get('kind', 'video')}'")
             from mmv.jobs import output_run_id
             return jobs.start(request["kind"], lambda context: production.produce(
-                store, request, prepared, context, resume=bool(quoted.get("resume_run"))),
+                store, request, prepared, context, resume=bool(quoted.get("resume_run")), render_segments=quoted.get("render_segments")),
                 run_id=quoted.get("resume_run") or output_run_id(store, request))
 
     @app.get("/api/queue")
@@ -2086,7 +2346,6 @@ def create_app(home=None, *, test_hosts=False):
 
     def prompt_job(run_id, segment_id, kind, how, candidate=None, seed=None, world_id=None, direction=None):
         """Rewrite or check one passage prompt of a finished production through the worker's own prompt stage."""
-        from mmv import takes
         origin = score_view._origin_run(store, run_id)
         directory = inside(store.home / "runs", identifier(origin))
         takes.validate_segment_id(segment_id)
@@ -2099,36 +2358,16 @@ def create_app(home=None, *, test_hosts=False):
         variation = None if candidate is not None or request.get("kind") == "ident" else (
             takes.new_variation_seed(request) if seed is None else seed)
         def run_prompt(context):
-            takes.begin_prompt_rewrite(directory, segment_id)
-            argv = [sys.executable, "-u", "-m", "mmv.worker", "rewrite_prompt", str(store.home), str(directory), segment_id]
-            if candidate is not None:
-                draft = directory / "prompt_takes" / segment_id / "candidate.txt"
-                draft.parent.mkdir(parents=True, exist_ok=True)
-                draft.write_text(candidate, encoding="utf-8")
-                argv.append(str(draft))
-            elif variation is not None or world_id or direction:
-                argv.extend([
-                    "",
-                    str(variation) if variation is not None else "",
-                    str(world_id).strip() if world_id else "",
-                    str(direction).strip() if direction else "",
-                ])
-            context.update(f"{'Checking the edited' if candidate is not None else 'Writing a new'} prompt for {segment_id}", 5)
-            # The worker saves the prompt before its last checks finish; a failure anywhere restores the prompt, its binding and plan.
-            kept = {name: (directory / name).read_bytes()
-                    for name in ("prompts.json", "passage-plan-prompts.json", "plan.json", "prepared.json", f"writer_jobs/{segment_id}.json")
-                    if (directory / name).is_file()}
-            try:
-                context.command(argv, progress_path=directory / "progress.json",
-                                env={"MMV_SERVICE_LOG_DIR": str(context.log_path.parent)})
-            except BaseException as exc:
-                for name, content in kept.items():
-                    (directory / name).write_bytes(content)
-                if candidate is not None:       # keep the user's text to edit again, marked as not passed
-                    takes.record_prompt_take(directory, segment_id, candidate, how,
-                                             problems=read_json(directory / f"{segment_id}.validation-edit.json", None) or [str(exc)[:600]])
-                raise
-            takes.record_prompt_take(directory, segment_id, read_json(directory / "prompts.json", {})[segment_id], how, variation_seed=variation)
+            _run_rewrite_worker(
+                directory,
+                segment_id,
+                how,
+                context=context,
+                candidate=candidate,
+                variation=variation,
+                world_id=world_id,
+                direction=direction,
+            )
             return score_view.passage_breakdown(store, origin)
         return jobs.start(kind, run_prompt, run_id=job_run_id(store, kind, f"{origin}_{segment_id}"))
 

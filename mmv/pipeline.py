@@ -435,8 +435,9 @@ def prepare(store, request, *, saved_prepared=None):
             dance_request['dance_parts'] = {actor: part for actor, part in request.get('dance_parts', {}).items() if actor in dancers}
         dance_plan = dance.plan_passages(p.segments, casting, asdict(score), dance_request, singer=(lip_sync or {}).get('singer'),
                                         part_scores=part_scores, source={'analysis_driver': request.get('analysis_driver') or 'mix', 'score_edited': any(bool(v) for v in (request.get('score_edits') or {}).values())})
-    render_cost = sum(backend.cost_for(s.duration_input, request['resolution'] if request['backend'] not in ('local_h3', 'comfy_sdk_h3') else None,
-                                      s.ref_image_slots) for s in p.segments)
+    render_cost = 0.0 if request.get('prompts_only') else sum(
+        backend.cost_for(s.duration_input, request['resolution'] if request['backend'] not in ('local_h3', 'comfy_sdk_h3') else None,
+                         s.ref_image_slots) for s in p.segments)
     writer_cost = len(p.segments) * settings['writer_call_estimate'] if settings['writer_mode'] == 'api' else 0
     prepared = {'settings': settings, 'segments': [asdict(s) for s in p.segments], 'plan': asdict(p), 'score': asdict(score),
             'detected': detected, 'lipsync': lip_sync, 'subliminal': sub_plan, 'casting': casting, 'style': style, 'references': refs, 'descriptions': descriptions,
@@ -498,13 +499,13 @@ def prepare_resume(store, request, directory):
     return prepare(store, request, saved_prepared=saved)
 
 
-def produce(store, request, prepared, context, *, resume=False):
+def produce(store, request, prepared, context, *, resume=False, render_segments=None):
     from . import vision_service
     with vision_service.for_request(request, prepared, context):
-        return _produce(store, request, prepared, context, resume=resume)
+        return _produce(store, request, prepared, context, resume=resume, render_segments=render_segments)
 
 
-def _produce(store, request, prepared, context, *, resume=False):
+def _produce(store, request, prepared, context, *, resume=False, render_segments=None):
     from . import passage_plans
     directory = context.log_path.parent
     if resume:
@@ -531,6 +532,11 @@ def _produce(store, request, prepared, context, *, resume=False):
         context.command([sys.executable, '-u', '-m', 'mmv.worlds', 'harvest', str(store.home), str(directory)],
                         progress_path=directory / 'progress.json')
         return read_json(directory / 'result.json')
+    targets_path = directory / 'render-targets.json'
+    if render_segments:
+        write_json(targets_path, list(render_segments))
+    elif targets_path.exists():
+        targets_path.unlink()
     context.update('Starting original Mondo production pipeline', 1)
     try:
         context.command([sys.executable, '-u', '-m', 'mmv.worker', 'produce', str(store.home), str(directory), *(['resume'] if resume else [])],
@@ -558,5 +564,9 @@ def _produce(store, request, prepared, context, *, resume=False):
         raise
     if request['kind'] == 'harvest':
         return read_json(directory / 'result.json')
+    if request.get('prompts_only') and not resume:
+        return read_json(directory / 'prompts-ready.json')
+    if render_segments:
+        return read_json(directory / 'test-render.json')
     result = read_json(directory / 'output.json')
     return {'file': context.record['id'] + '/' + result['file'], 'duration': result['duration']}
